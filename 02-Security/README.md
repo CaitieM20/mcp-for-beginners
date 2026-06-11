@@ -6,16 +6,16 @@ _(Click the image above to view video of this lesson)_
 
 Security is fundamental to AI system design, which is why we prioritize it as our second section. This aligns with Microsoft's **Secure by Design** principle from the [Secure Future Initiative](https://www.microsoft.com/security/blog/2025/04/17/microsofts-secure-by-design-journey-one-year-of-success/).
 
-The Model Context Protocol (MCP) brings powerful new capabilities to AI-driven applications while introducing unique security challenges that extend beyond traditional software risks. MCP systems face both established security concerns (secure coding, least privilege, supply chain security) and new AI-specific threats including prompt injection, tool poisoning, session hijacking, confused deputy attacks, token passthrough vulnerabilities, and dynamic capability modification.
+The Model Context Protocol (MCP) brings powerful new capabilities to AI-driven applications while introducing unique security challenges that extend beyond traditional software risks. MCP systems face both established security concerns (secure coding, least privilege, supply chain security) and new AI-specific threats including prompt injection, tool poisoning, confused deputy attacks, token passthrough vulnerabilities, and dynamic capability modification.
 
-This lesson explores the most critical security risks in MCP implementations—covering authentication, authorization, excessive permissions, indirect prompt injection, session security, confused deputy problems, token management, and supply chain vulnerabilities. You'll learn actionable controls and best practices to mitigate these risks while leveraging Microsoft solutions like Prompt Shields, Azure Content Safety, and GitHub Advanced Security to strengthen your MCP deployment.
+This lesson explores the most critical security risks in MCP implementations, covering authentication, authorization, excessive permissions, indirect prompt injection, per-request `_meta` validation, confused deputy problems, token management, and supply chain vulnerabilities. You'll learn actionable controls and best practices to mitigate these risks while leveraging Microsoft solutions like Prompt Shields, Azure Content Safety, and GitHub Advanced Security to strengthen your MCP deployment.
 
 ## Learning Objectives
 
 By the end of this lesson, you will be able to:
 
-- **Identify MCP-Specific Threats**: Recognize unique security risks in MCP systems including prompt injection, tool poisoning, excessive permissions, session hijacking, confused deputy problems, token passthrough vulnerabilities, and supply chain risks
-- **Apply Security Controls**: Implement effective mitigations including robust authentication, least privilege access, secure token management, session security controls, and supply chain verification
+- **Identify MCP-Specific Threats**: Recognize unique security risks in MCP systems including prompt injection, tool poisoning, excessive permissions, confused deputy problems, token passthrough vulnerabilities, supply chain risks, and abuse of per-request `_meta`
+- **Apply Security Controls**: Implement effective mitigations including robust authentication, least privilege access, secure token management, per-request `_meta` validation, and supply chain verification
 - **Leverage Microsoft Security Solutions**: Understand and deploy Microsoft Prompt Shields, Azure Content Safety, and GitHub Advanced Security for MCP workload protection
 - **Validate Tool Security**: Recognize the importance of tool metadata validation, monitoring for dynamic changes, and defending against indirect prompt injection attacks
 - **Integrate Best Practices**: Combine established security fundamentals (secure coding, server hardening, zero trust) with MCP-specific controls for comprehensive protection
@@ -28,7 +28,7 @@ Research from the [Microsoft Digital Defense Report](https://aka.ms/mddr) demons
 
 ## Current Security Landscape
 
-> **Note:** This information reflects MCP security standards as of **February 5, 2026**, aligned with **MCP Specification 2025-11-25**. The MCP protocol continues evolving rapidly, and future implementations may introduce new authentication patterns and enhanced controls. Always refer to the current [MCP Specification](https://spec.modelcontextprotocol.io/), [MCP GitHub repository](https://github.com/modelcontextprotocol), and [security best practices documentation](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) for the latest guidance.
+> **Note:** This information reflects MCP security standards as of **June 11, 2026**, aligned with **MCP Specification 2026-07-28**. The MCP protocol continues to evolve, and future revisions may introduce new authentication patterns and enhanced controls. Always refer to the current [MCP Specification](https://modelcontextprotocol.io/specification/2026-07-28/), [MCP GitHub repository](https://github.com/modelcontextprotocol), and [security best practices documentation](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices) for the latest guidance.
 
 ## 🏔️ MCP Security Summit Workshop (Sherpa)
 
@@ -79,7 +79,7 @@ The [OWASP MCP Azure Security Guide](https://microsoft.github.io/mcp-azure-secur
 The MCP specification has evolved significantly in its approach to authentication and authorization:
 
 - **Original Approach**: Early specifications required developers to implement custom authentication servers, with MCP servers acting as OAuth 2.0 Authorization Servers managing user authentication directly
-- **Current Standard (2025-11-25)**: Updated specification allows MCP servers to delegate authentication to external identity providers (such as Microsoft Entra ID), improving security posture and reducing implementation complexity
+- **Current Standard (2026-07-28)**: MCP servers delegate authentication to external identity providers such as Microsoft Entra ID. Clients **MUST** validate `iss` on authorization responses (RFC 9207), declare an OpenID Connect `application_type` during Dynamic Client Registration (SEP-837), and treat credentials as bound to the issuing AS (SEP-2352). RFC 7591 Dynamic Client Registration is **deprecated** in favor of [Client ID Metadata Documents (CIMD)](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 - **Transport Layer Security**: Enhanced support for secure transport mechanisms with proper authentication patterns for both local (STDIO) and remote (Streamable HTTP) connections
 
 ## Authentication & Authorization Security
@@ -127,6 +127,18 @@ Modern MCP implementations face several authentication and authorization challen
 - **Rigorous Authorization Review**: Conduct comprehensive audits of MCP server authorization logic to ensure only intended users and clients can access sensitive resources
   - **Implementation Guide**: [Azure API Management as Authentication Gateway for MCP Servers](https://techcommunity.microsoft.com/blog/integrationsonazureblog/azure-api-management-your-auth-gateway-for-mcp-servers/4402690)
   - **Identity Integration**: [Using Microsoft Entra ID for MCP Server Authentication](https://den.dev/blog/mcp-server-auth-entra-id-session/)
+
+- **Issuer (`iss`) Validation (RFC 9207, SEP-2468)**: Clients **MUST** verify the `iss` parameter on authorization responses matches the expected Authorization Server. This blocks mix-up attacks where an attacker substitutes a malicious AS.
+
+- **DCR `application_type` Declaration (SEP-837)**: Clients performing Dynamic Client Registration **MUST** declare an OpenID Connect `application_type` (`web` or `native`) so the AS can apply the correct redirect-URI and PKCE requirements.
+
+- **Issuer-Bound Credentials (SEP-2352)**: Treat client credentials, refresh tokens, and registration data as bound to the issuing Authorization Server. If the AS changes (different `iss`), the client **MUST** re-register and re-authenticate; do not reuse old credentials against a new AS.
+
+- **Refresh-Token Request Clarifications (SEP-2207)**: When refreshing tokens against OpenID Connect Authorization Servers, follow the OIDC profile (include `scope` when narrowing, do not request `openid` on refresh, handle ID token rotation per the AS's documented behavior).
+
+- **`.well-known` Discovery Suffix (SEP-2351)**: Discover Authorization Server metadata at `{issuer}/.well-known/oauth-authorization-server/{path-suffix}` (or `/openid-configuration/{path-suffix}` for OIDC), so multi-tenant ASes can serve per-tenant metadata under the same host.
+
+- **Client ID Metadata Documents (CIMD)**: Prefer publishing client metadata as a CIMD that the AS fetches at registration time. This replaces the older RFC 7591 Dynamic Client Registration flow, which remains supported for at least 12 months but is **deprecated**.
 
 - **Secure Token Management**: Implement [Microsoft's token validation and lifecycle best practices](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens)
   - Validate token audience claims match MCP server identity
@@ -241,24 +253,41 @@ Microsoft **AI Prompt Shields** provide comprehensive defense against both direc
 
 ## Advanced MCP Security Threats
 
-### Session Hijacking Vulnerabilities
+### Per-Request `_meta` Validation
 
-**Session hijacking** represents a critical attack vector in stateful MCP implementations where unauthorized parties obtain and abuse legitimate session identifiers to impersonate clients and perform unauthorized actions.
+MCP `2026-07-28` removed protocol-level sessions: there is no `initialize` handshake and no `Mcp-Session-Id`. Every request now carries its own context in a `_meta` object (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`, optional `io.modelcontextprotocol/logLevel`, and the W3C Trace Context fields described below). Because `_meta` is attacker-influenceable on any request, servers must validate it as untrusted input.
 
-#### **Attack Scenarios & Risks**
+#### Attack Scenarios & Risks
 
-- **Session Hijack Prompt Injection**: Attackers with stolen session IDs inject malicious events into servers sharing session state, potentially triggering harmful actions or accessing sensitive data
-- **Direct Impersonation**: Stolen session IDs enable direct MCP server calls that bypass authentication, treating attackers as legitimate users
-- **Compromised Resumable Streams**: Attackers can terminate requests prematurely, causing legitimate clients to resume with potentially malicious content
+- **Capability Spoofing**: A client could claim capabilities it does not actually support in order to receive `InputRequiredResult` flows it cannot complete, or to coax the server into emitting data it would otherwise gate behind capability checks.
+- **Protocol Version Downgrade**: A client could advertise an older `protocolVersion` to opt out of newer security defaults. Servers should reject requests for unsupported or known-bad versions.
+- **`_meta` Schema Abuse**: Unexpected, oversized, or deeply nested values in `_meta` can be used for denial of service or to smuggle injection payloads into downstream systems that log `_meta` verbatim.
+- **Trace-Context Injection**: A malicious `traceparent` or `tracestate` can poison observability backends, link your traces to attacker-controlled spans, or be used to correlate sensitive activity. See the Observability section below.
 
-#### **Security Controls for Session Management**
+#### Security Controls
 
-**Critical Requirements:**
-- **Authorization Verification**: MCP servers implementing authorization **MUST** verify ALL inbound requests and **MUST NOT** rely on sessions for authentication
-- **Secure Session Generation**: Use cryptographically secure, non-deterministic session IDs generated with secure random number generators
-- **User-Specific Binding**: Bind session IDs to user-specific information using formats like `<user_id>:<session_id>` to prevent cross-user session abuse
-- **Session Lifecycle Management**: Implement proper expiration, rotation, and invalidation to limit vulnerability windows
-- **Transport Security**: Mandatory HTTPS for all communication to prevent session ID interception
+- **Reject Unknown Fields**: Validate `_meta` against the server's known set of recognised keys (`io.modelcontextprotocol/*` and any extension-namespaced keys the server uses). Unknown keys should be ignored, not forwarded.
+- **Version Enforcement**: Maintain an explicit allow-list of `protocolVersion` values the server supports. Reject requests outside that list with a clear error.
+- **Capability Constraints**: Apply server-side policy on what each `clientCapabilities` claim unlocks. Do not assume the client honestly advertises support for, say, `subscriptions/listen`.
+- **Size and Depth Limits**: Cap the byte size and nesting depth of `_meta` so a single request cannot exhaust parser or logging resources.
+- **Audience-Bound Authentication**: Authentication and authorization decisions **MUST** be made from validated bearer tokens, not from anything the client puts in `_meta`. There are no protocol-level sessions to fall back on.
+
+### Observability and W3C Trace Context Propagation
+
+MCP `2026-07-28` reserves W3C Trace Context fields in `_meta` so that an MCP call can be stitched into an OpenTelemetry trace that crosses host, client, server, and any downstream services. Clients send `traceparent` (required when participating in a trace), `tracestate` (vendor-specific routing), and `baggage` (cross-cutting key-value context); servers propagate them to their own outbound calls.
+
+#### Risks
+
+- **PII in `baggage`**: `baggage` rides along every downstream request. Including user identifiers, email addresses, or other PII here leaks data into systems that have no business holding it.
+- **Cross-Tenant Correlation**: Propagating `traceparent` from one tenant's request into another tenant's downstream call can let an analyst correlate activity across tenants and de-anonymise users.
+- **Unbounded Vendor State**: A malicious or buggy upstream can stuff `tracestate` with megabytes of payload. Without limits, this becomes a memory and bandwidth attack.
+
+#### Controls
+
+- **Sanitize on Ingress**: Validate `traceparent` against the W3C grammar and drop malformed values. Cap the size of `tracestate` and `baggage` per [W3C limits](https://www.w3.org/TR/trace-context/) before forwarding.
+- **Strip PII**: Never put user identifiers or other PII in `baggage`. Treat `baggage` as a public channel.
+- **Tenant Isolation**: When the MCP server fans out to per-tenant downstream services, start a new trace at the tenant boundary rather than forwarding the caller's `traceparent`.
+- **OpenTelemetry as the Logging Backbone**: With Logging deprecated as a protocol feature, structured observability for HTTP-based MCP servers should use OpenTelemetry. STDIO servers should write structured logs to `stderr`. See [Logging extension](https://modelcontextprotocol.io/extensions/logging).
 
 ### Confused Deputy Problem
 
@@ -273,9 +302,10 @@ The **confused deputy problem** occurs when MCP servers act as authentication pr
 #### **Mitigation Strategies**
 
 **Mandatory Controls:**
-- **Explicit Consent Requirements**: MCP proxy servers using static client IDs **MUST** obtain user consent for each dynamically registered client
-- **OAuth 2.1 Security Implementation**: Follow current OAuth security best practices including PKCE (Proof Key for Code Exchange) for all authorization requests
-- **Strict Client Validation**: Implement rigorous validation of redirect URIs and client identifiers to prevent exploitation
+- **Prefer Client ID Metadata Documents**: New integrations should publish client metadata as a CIMD and let the Authorization Server fetch it at registration time, instead of using the deprecated RFC 7591 Dynamic Client Registration flow.
+- **Explicit Consent Requirements**: MCP proxy servers using static client IDs **MUST** obtain user consent for each dynamically registered client.
+- **OAuth 2.1 Security Implementation**: Follow current OAuth security best practices including PKCE (Proof Key for Code Exchange) for all authorization requests, and validate `iss` per RFC 9207.
+- **Strict Client Validation**: Implement rigorous validation of redirect URIs and client identifiers to prevent exploitation.
 
 ### Token Passthrough Vulnerabilities  
 
@@ -422,17 +452,19 @@ These foundational practices create a robust security baseline that enhances the
 
 - **Layered Security Approach**: Combine foundational security practices (secure coding, least privilege, supply chain verification, continuous monitoring) with AI-specific controls for comprehensive protection
 
-- **AI-Specific Threat Landscape**: MCP systems face unique risks including prompt injection, tool poisoning, session hijacking, confused deputy problems, token passthrough vulnerabilities, and excessive permissions that require specialized mitigations
+- **AI-Specific Threat Landscape**: MCP systems face unique risks including prompt injection, tool poisoning, confused deputy problems, token passthrough vulnerabilities, excessive permissions, and abuse of per-request `_meta` that require specialized mitigations
 
-- **Authentication & Authorization Excellence**: Implement robust authentication using external identity providers (Microsoft Entra ID), enforce proper token validation, and never accept tokens not explicitly issued for your MCP server
+- **Authentication & Authorization Excellence**: Implement robust authentication using external identity providers (Microsoft Entra ID), validate `iss` per RFC 9207, declare an OIDC `application_type` during registration, treat credentials as issuer-bound, prefer Client ID Metadata Documents over the deprecated RFC 7591 DCR flow, and never accept tokens not explicitly issued for your MCP server
 
 - **AI Attack Prevention**: Deploy Microsoft Prompt Shields and Azure Content Safety to defend against indirect prompt injection and tool poisoning attacks, while validating tool metadata and monitoring for dynamic changes
 
-- **Session & Transport Security**: Use cryptographically secure, non-deterministic session IDs bound to user identities, implement proper session lifecycle management, and never use sessions for authentication
+- **Per-Request `_meta` Discipline**: Validate `protocolVersion`, `clientInfo`, `clientCapabilities`, and any extension-namespaced keys on every request. Make authentication decisions only from validated bearer tokens; there are no protocol-level sessions to fall back on.
 
-- **OAuth Security Best Practices**: Prevent confused deputy attacks through explicit user consent for dynamically registered clients, proper OAuth 2.1 implementation with PKCE, and strict redirect URI validation  
+- **OAuth Security Best Practices**: Prevent confused deputy attacks through explicit user consent for dynamically registered clients, proper OAuth 2.1 implementation with PKCE, RFC 9207 `iss` validation, and strict redirect URI validation
 
 - **Token Security Principles**: Avoid token passthrough anti-patterns, validate token audience claims, implement short-lived tokens with secure rotation, and maintain clear trust boundaries
+
+- **Observability**: Propagate W3C Trace Context (`traceparent`, `tracestate`, `baggage`) in `_meta`, never carry PII in `baggage`, sanitize trace headers on ingress, and emit structured logs to OpenTelemetry (HTTP) or `stderr` (STDIO) now that protocol-level Logging is deprecated
 
 - **Comprehensive Supply Chain Security**: Treat all AI ecosystem components (models, embeddings, context providers, external APIs) with the same security rigor as traditional software dependencies
 
@@ -443,9 +475,9 @@ These foundational practices create a robust security baseline that enhances the
 ## Comprehensive Resources
 
 ### **Official MCP Security Documentation**
-- [MCP Specification (Current: 2025-11-25)](https://spec.modelcontextprotocol.io/specification/2025-11-25/)
-- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices)
-- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+- [MCP Specification (Current: 2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/)
+- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices)
+- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 - [MCP GitHub Repository](https://github.com/modelcontextprotocol)
 
 ### **OWASP MCP Security Resources**

@@ -1,6 +1,6 @@
-# MCP Security Controls - February 2026 Update
+# MCP Security Controls - June 2026 Update
 
-> **Current Standard**: This document reflects [MCP Specification 2025-11-25](https://spec.modelcontextprotocol.io/specification/2025-11-25/) security requirements and official [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices).
+> **Current Standard**: This document reflects [MCP Specification 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/) security requirements and official [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices).
 
 The Model Context Protocol (MCP) has matured significantly with enhanced security controls addressing both traditional software security and AI-specific threats. This document provides comprehensive security controls for secure MCP implementations aligned with the OWASP MCP Top 10 framework.
 
@@ -16,9 +16,11 @@ All security controls in this document align with the **[OWASP MCP Azure Securit
 
 > **FORBIDDEN**: MCP servers **MUST NOT** accept any tokens that were not explicitly issued for the MCP server
 >
-> **PROHIBITED**: MCP servers **MUST NOT** use sessions for authentication  
+> **REQUIRED**: MCP servers implementing authorization **MUST** verify ALL inbound requests, independently of any client-supplied `_meta` value
 >
-> **REQUIRED**: MCP servers implementing authorization **MUST** verify ALL inbound requests
+> **REQUIRED**: Clients **MUST** validate the `iss` parameter on authorization responses per [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) (SEP-2468)
+>
+> **REQUIRED**: Clients performing Dynamic Client Registration **MUST** declare an OpenID Connect `application_type` (SEP-837)
 >
 > **MANDATORY**: MCP proxy servers using static client IDs **MUST** obtain user consent for each dynamically registered client
 
@@ -28,7 +30,7 @@ All security controls in this document align with the **[OWASP MCP Azure Securit
 
 ### **External Identity Provider Integration**
 
-**Current MCP Standard (2025-11-25)** allows MCP servers to delegate authentication to external identity providers, representing a significant security improvement:
+**Current MCP Standard (2026-07-28)** requires MCP servers to delegate authentication to external identity providers, with hardened auth flows building on RFC 9207, SEP-2468, SEP-837, SEP-2352, SEP-2207, and SEP-2351:
 
 **OWASP MCP Risk Addressed**: [MCP07 - Insufficient Authentication & Authorization](https://microsoft.github.io/mcp-azure-security-guide/mcp/mcp07-authz/)
 
@@ -41,7 +43,12 @@ All security controls in this document align with the **[OWASP MCP Azure Securit
 
 **Implementation Requirements:**
 - **Token Audience Validation**: Verify all tokens are explicitly issued for the MCP server
-- **Issuer Verification**: Validate token issuer matches expected identity provider
+- **Issuer Verification (RFC 9207, SEP-2468)**: Validate the `iss` parameter on authorization responses matches the expected AS
+- **OIDC `application_type` (SEP-837)**: Declare `web` or `native` during DCR so the AS can enforce the correct redirect-URI and PKCE rules
+- **Issuer-Bound Credentials (SEP-2352)**: Treat credentials, refresh tokens, and registration data as bound to the issuing AS; re-register on AS change
+- **Refresh-Token Profile (SEP-2207)**: Follow the OIDC refresh-token rules for OIDC ASes
+- **`.well-known` Discovery Suffix (SEP-2351)**: Use `{issuer}/.well-known/oauth-authorization-server/{path-suffix}` (or the OIDC equivalent) for multi-tenant ASes
+- **Client ID Metadata Documents (CIMD)**: Prefer CIMD over RFC 7591 Dynamic Client Registration. RFC 7591 DCR remains supported for at least 12 months but is **deprecated**.
 - **Signature Verification**: Cryptographic validation of token integrity
 - **Expiration Enforcement**: Strict enforcement of token lifetime limits
 - **Scope Validation**: Ensure tokens contain appropriate permissions for requested operations
@@ -92,54 +99,61 @@ Token Lifecycle Management:
 - **Short-Lived Tokens**: Minimize exposure window with frequent token rotation
 - **Just-in-Time Issuance**: Issue tokens only when needed for specific operations
 - **Secure Storage**: Use hardware security modules (HSMs) or secure key vaults
-- **Token Binding**: Bind tokens to specific clients, sessions, or operations where possible
+- **Token Binding**: Bind tokens to specific clients or operations where possible
 - **Monitoring & Alerting**: Real-time detection of token misuse or unauthorized access patterns
 
-## 3. **Session Security Controls**
+## 3. **Per-Request `_meta` Validation Controls**
 
-### **Session Hijacking Prevention**
+MCP `2026-07-28` removed protocol-level sessions. There is no `initialize` handshake and no `Mcp-Session-Id`. Each request carries its own context in a `_meta` object, which must be treated as untrusted input.
 
-**Attack Vectors Addressed:**
-- **Session Hijack Prompt Injection**: Malicious events injected into shared session state
-- **Session Impersonation**: Unauthorized use of stolen session IDs to bypass authentication
-- **Resumable Stream Attacks**: Exploitation of server-sent event resumption for malicious content injection
+### **Attack Vectors Addressed**
 
-**Mandatory Session Controls:**
+- **Capability Spoofing**: A client falsely advertising `clientCapabilities` to unlock server behavior it should not see
+- **Protocol Version Downgrade**: A client claiming an older `protocolVersion` to opt out of newer security defaults
+- **`_meta` Schema Abuse**: Oversized or deeply nested values used for DoS or to smuggle payloads into downstream loggers
+- **Trace Context Injection**: Malicious `traceparent` / `tracestate` / `baggage` values used to poison observability backends or leak PII
+
+### **Mandatory `_meta` Controls**
+
 ```yaml
-Session ID Generation:
-  randomness_source: "Cryptographically secure RNG"
-  entropy_bits: 128 # Minimum recommended
-  format: "Base64url encoded"
-  predictability: "MUST be non-deterministic"
+Allow-Listed Keys:
+  recognised_namespaces:
+    - "io.modelcontextprotocol/*"     # core protocol metadata
+    - "<your-extension-reverse-dns>"  # only extensions you implement
+  unknown_keys: "Ignore; do not forward"
 
-Session Binding:
-  user_binding: "REQUIRED - <user_id>:<session_id>"
-  additional_identifiers: "Device fingerprint, IP validation"
-  context_binding: "Request origin, user agent validation"
-  
-Session Lifecycle:
-  expiration: "Configurable timeout policies"
-  rotation: "After privilege escalation events"
-  invalidation: "Immediate on security events"
-  cleanup: "Automated expired session removal"
+Version and Capability Policy:
+  protocolVersion:
+    allow_list: "Server-side allow-list of supported revision dates"
+    on_mismatch: "Reject with explicit error"
+  clientCapabilities:
+    enforcement: "Server-side policy; do not trust client self-report for authz"
+
+Size and Depth Limits:
+  max_bytes: "Server-defined cap (e.g., 8 KiB)"
+  max_depth: "Server-defined cap (e.g., 8 levels)"
+  on_violation: "Reject before parsing further"
+
+Authentication Independence:
+  source_of_truth: "Validated bearer token only"
+  forbidden: "Authenticating users from _meta values"
+
+W3C Trace Context (`traceparent`, `tracestate`, `baggage`):
+  validation: "Conform to W3C grammar; reject malformed"
+  size_caps: "Per W3C recommendations"
+  baggage_policy: "No PII; treat as a public channel"
+  tenant_isolation: "Start a new trace at tenant boundaries"
 ```
 
-**Transport Security:**
-- **HTTPS Enforcement**: All session communication over TLS 1.3
-- **Secure Cookie Attributes**: HttpOnly, Secure, SameSite=Strict
+### **Transport Security**
+
+- **HTTPS Enforcement**: All MCP traffic over TLS 1.3
+- **Required HTTP Headers**: Streamable HTTP servers **MUST** require `Mcp-Method` and `Mcp-Name` on every POST so gateways can authorize and route without parsing the body. Tools that need to forward custom headers do so via the `x-mcp-header` mechanism.
 - **Certificate Pinning**: For critical connections to prevent MITM attacks
 
-### **Stateful vs Stateless Considerations**
+### **State that Used to Live in Sessions**
 
-**For Stateful Implementations:**
-- Shared session state requires additional protection against injection attacks
-- Queue-based session management needs integrity verification
-- Multiple server instances require secure session state synchronization
-
-**For Stateless Implementations:**
-- JWT or similar token-based session management
-- Cryptographic verification of session state integrity
-- Reduced attack surface but requires robust token validation
+Server state that previously rode on `Mcp-Session-Id` now lives in **server-minted handles**: the server returns an opaque ID from one tool call (for example a job ID or cursor) and the client passes it back as an argument to subsequent calls. Handles **MUST** be issued by the server, bound to the authenticated user, and validated on every use. The server is free to back them with whatever storage best fits its scale model.
 
 ## 4. **AI-Specific Security Controls**
 
@@ -211,14 +225,19 @@ Tool Definition Protection:
 **Attack Prevention Controls:**
 ```yaml
 Client Registration:
+  preferred_pattern:
+    - "Client ID Metadata Document (CIMD) fetched by the AS"
+    - "RFC 7591 DCR remains supported for at least 12 months but is deprecated"
   static_client_protection:
     - "Explicit user consent for dynamic registration"
-    - "Consent bypass prevention mechanisms"  
+    - "Consent bypass prevention mechanisms"
     - "Cookie-based consent validation"
     - "Redirect URI strict validation"
-    
+
   authorization_flow:
     - "PKCE implementation (OAuth 2.1)"
+    - "iss validation on authorization responses (RFC 9207, SEP-2468)"
+    - "OIDC application_type declared during registration (SEP-837)"
     - "State parameter validation"
     - "Authorization code binding"
     - "Nonce verification for ID tokens"
@@ -226,9 +245,10 @@ Client Registration:
 
 **Implementation Requirements:**
 - **User Consent Verification**: Never skip consent screens for dynamic client registration
+- **`iss` Validation**: Validate the `iss` parameter on authorization responses per RFC 9207 to block mix-up attacks
 - **Redirect URI Validation**: Strict whitelist-based validation of redirect destinations
 - **Authorization Code Protection**: Short-lived codes with single-use enforcement
-- **Client Identity Verification**: Robust validation of client credentials and metadata
+- **Client Identity Verification**: Robust validation of client credentials and metadata; prefer CIMD over static IDs and over RFC 7591 DCR
 
 ## 6. **Tool Execution Security**
 
@@ -334,8 +354,8 @@ AI Components:
 Authentication Events:
   - "All authentication attempts (success/failure)"
   - "Token issuance and validation events"
-  - "Session creation, modification, termination"
   - "Authorization decisions and policy evaluations"
+  - "DCR / CIMD registration and consent events"
 
 Tool Execution:
   - "Tool invocation details and parameters"
@@ -346,9 +366,19 @@ Tool Execution:
 Security Events:
   - "Potential prompt injection attempts"
   - "Tool poisoning detection events"
-  - "Session hijacking indicators"
+  - "Anomalous _meta payloads (oversize, unknown keys, capability spoofing)"
   - "Unusual access patterns and anomalies"
 ```
+
+### **Trace Context Propagation**
+
+MCP `2026-07-28` reserves W3C Trace Context (`traceparent`, `tracestate`) and `baggage` as keys inside `_meta` so a single request can be stitched across host, client, and server in an OpenTelemetry backend. With protocol-level Logging deprecated, OTel is the recommended telemetry backbone.
+
+**Trace Context Controls:**
+- Validate `traceparent` against the W3C grammar; reject malformed values
+- Cap `tracestate` and `baggage` size per W3C guidance
+- Treat `baggage` as a public channel; never include PII or secrets
+- Start a new trace ID at tenant or trust boundaries to avoid cross-tenant correlation
 
 ### **Real-Time Threat Detection**
 
@@ -365,11 +395,11 @@ Security Events:
 **Immediate Response Actions:**
 ```yaml
 Threat Containment:
-  session_management:
-    - "Immediate session termination"
+  credential_management:
+    - "Immediate token revocation"
     - "Account lockout procedures"
     - "Access privilege revocation"
-  
+
   system_isolation:
     - "Network segmentation activation"
     - "Service isolation protocols"
@@ -417,9 +447,9 @@ Recovery Procedures:
 ## **Implementation Resources**
 
 ### **Official MCP Documentation**
-- [MCP Specification (2025-11-25)](https://spec.modelcontextprotocol.io/specification/2025-11-25/)
-- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices)
-- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+- [MCP Specification (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/)
+- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices)
+- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 
 ### **OWASP MCP Security Resources**
 - [OWASP MCP Azure Security Guide](https://microsoft.github.io/mcp-azure-security-guide/) - Comprehensive OWASP MCP Top 10 with Azure implementation
@@ -439,7 +469,7 @@ Recovery Procedures:
 
 ---
 
-> **Important**: These security controls reflect the current MCP specification (2025-11-25). Always verify against the latest [official documentation](https://spec.modelcontextprotocol.io/) as standards continue to evolve rapidly.
+> **Important**: These security controls reflect MCP Specification 2026-07-28. Always verify against the latest [official documentation](https://modelcontextprotocol.io/specification/2026-07-28/) as standards continue to evolve.
 
 ## What's Next
 

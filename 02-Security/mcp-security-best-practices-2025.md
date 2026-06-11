@@ -1,6 +1,6 @@
-# MCP Security Best Practices - February 2026 Update
+# MCP Security Best Practices - June 2026 Update
 
-> **Important**: This document reflects the latest [MCP Specification 2025-11-25](https://spec.modelcontextprotocol.io/specification/2025-11-25/) security requirements and official [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices). Always refer to the current specification for the most up-to-date guidance.
+> **Important**: This document reflects the latest [MCP Specification 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/) security requirements and official [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices). Always refer to the current specification for the most up-to-date guidance.
 
 ## 🏔️ Hands-On Security Training
 
@@ -10,7 +10,7 @@ All practices in this document align with the **[OWASP MCP Azure Security Guide]
 
 ## Essential Security Practices for MCP Implementations
 
-The Model Context Protocol introduces unique security challenges that extend beyond traditional software security. These practices address both foundational security requirements and MCP-specific threats including prompt injection, tool poisoning, session hijacking, confused deputy problems, and token passthrough vulnerabilities.
+The Model Context Protocol introduces unique security challenges that extend beyond traditional software security. These practices address both foundational security requirements and MCP-specific threats including prompt injection, tool poisoning, abuse of per-request `_meta`, confused deputy problems, and token passthrough vulnerabilities.
 
 ### **MANDATORY Security Requirements** 
 
@@ -22,9 +22,11 @@ The Model Context Protocol introduces unique security challenges that extend bey
 
 > **MUST NOT**: MCP servers **MUST NOT** accept any tokens that were not explicitly issued for the MCP server
 > 
-> **MUST**: MCP servers implementing authorization **MUST** verify ALL inbound requests
->  
-> **MUST NOT**: MCP servers **MUST NOT** use sessions for authentication
+> **MUST**: MCP servers implementing authorization **MUST** verify ALL inbound requests, independently of any client-supplied `_meta` value
+>
+> **MUST**: Clients **MUST** validate the `iss` parameter on authorization responses per [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) (SEP-2468)
+>
+> **MUST**: Clients performing Dynamic Client Registration **MUST** declare an OpenID Connect `application_type` (SEP-837)
 >
 > **MUST**: MCP proxy servers using static client IDs **MUST** obtain user consent for each dynamically registered client
 
@@ -35,7 +37,13 @@ The Model Context Protocol introduces unique security challenges that extend bey
 **Authentication & Authorization Controls:**
    - **Rigorous Authorization Review**: Conduct comprehensive audits of MCP server authorization logic to ensure only intended users and clients can access resources
    - **External Identity Provider Integration**: Use established identity providers like Microsoft Entra ID rather than implementing custom authentication
-   - **Token Audience Validation**: Always validate that tokens were explicitly issued for your MCP server - never accept upstream tokens
+   - **Token Audience Validation**: Always validate that tokens were explicitly issued for your MCP server. Never accept upstream tokens.
+   - **Issuer (`iss`) Validation (RFC 9207, SEP-2468)**: Verify the `iss` returned in the authorization response matches the AS the client started with
+   - **OIDC `application_type` (SEP-837)**: Declare `web` or `native` during DCR so the AS can enforce the correct redirect-URI and PKCE rules
+   - **Issuer-Bound Credentials (SEP-2352)**: Treat credentials, refresh tokens, and registration data as bound to the issuing AS. Re-register on AS change.
+   - **Refresh-Token Clarifications (SEP-2207)**: Follow the OIDC refresh-token profile (no `openid` on refresh, narrow `scope` when reducing, honor ID token rotation behavior)
+   - **`.well-known` Discovery Suffix (SEP-2351)**: Use `{issuer}/.well-known/oauth-authorization-server/{path-suffix}` (or the OIDC equivalent) for multi-tenant ASes
+   - **Client ID Metadata Documents (CIMD)**: Publish client metadata as a CIMD that the AS fetches at registration. RFC 7591 Dynamic Client Registration remains supported for at least 12 months but is **deprecated**.
    - **Proper Token Lifecycle**: Implement secure token rotation, expiration policies, and prevent token replay attacks
 
 **Protected Token Storage:**
@@ -43,18 +51,20 @@ The Model Context Protocol introduces unique security challenges that extend bey
    - Implement encryption for tokens both at rest and in transit
    - Regular credential rotation and monitoring for unauthorized access
 
-## 2. **Session Management & Transport Security**
-
-**Secure Session Practices:**
-   - **Cryptographically Secure Session IDs**: Use secure, non-deterministic session IDs generated with secure random number generators
-   - **User-Specific Binding**: Bind session IDs to user identities using formats like `<user_id>:<session_id>` to prevent cross-user session abuse
-   - **Session Lifecycle Management**: Implement proper expiration, rotation, and invalidation to limit vulnerability windows
-   - **HTTPS/TLS Enforcement**: Mandatory HTTPS for all communication to prevent session ID interception
+## 2. **Transport Security and Per-Request `_meta` Validation**
 
 **Transport Layer Security:**
    - Configure TLS 1.3 where possible with proper certificate management
    - Implement certificate pinning for critical connections
    - Regular certificate rotation and validity verification
+   - Streamable HTTP servers **MUST** require `Mcp-Method` and `Mcp-Name` headers on every POST so gateways can authorize and route without parsing the body
+
+**Per-Request `_meta` Discipline:**
+   - **Allow-Listed Keys**: Only honor `_meta` keys you recognise (`io.modelcontextprotocol/*` and your extension-namespaced keys); ignore unknown keys
+   - **Version and Capability Policy**: Enforce a server-side allow-list of supported `protocolVersion` values and apply policy to `clientCapabilities`. Do not trust client-advertised capabilities for authorization.
+   - **Size and Depth Limits**: Cap byte size and nesting depth of `_meta` so a single request cannot exhaust parser or logging resources
+   - **Authentication Independence**: All auth decisions come from validated bearer tokens. `_meta` is untrusted input. There is no protocol-level session to fall back on.
+   - **Trace Context Hygiene**: Validate `traceparent` against the W3C grammar, cap `tracestate` and `baggage` size, never put PII in `baggage`, and start a new trace at tenant boundaries
 
 ## 3. **AI-Specific Threat Protection** 🤖
 
@@ -108,8 +118,10 @@ The Model Context Protocol introduces unique security challenges that extend bey
 
 **OAuth 2.1 Implementation:**
    - **PKCE Implementation**: Use Proof Key for Code Exchange (PKCE) for all authorization requests
+   - **`iss` Validation**: Validate the `iss` parameter on authorization responses per RFC 9207 to block mix-up attacks
    - **Explicit Consent**: Obtain user consent for each dynamically registered client to prevent confused deputy attacks
    - **Redirect URI Validation**: Implement strict validation of redirect URIs and client identifiers
+   - **Prefer CIMD over RFC 7591 DCR**: Publish a Client ID Metadata Document; the legacy DCR flow remains supported for at least 12 months but is deprecated
 
 **Proxy Security:**
    - Prevent authorization bypass through static client ID exploitation
@@ -181,9 +193,9 @@ The Model Context Protocol introduces unique security challenges that extend bey
 ## **Critical Security Resources**
 
 ### **Official MCP Documentation**
-- [MCP Specification (2025-11-25)](https://spec.modelcontextprotocol.io/specification/2025-11-25/)
-- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices)
-- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+- [MCP Specification (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/)
+- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices)
+- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 
 ### **OWASP MCP Security Resources**
 - [OWASP MCP Azure Security Guide](https://microsoft.github.io/mcp-azure-security-guide/) - Comprehensive OWASP MCP Top 10 with Azure implementation
@@ -207,7 +219,7 @@ The Model Context Protocol introduces unique security challenges that extend bey
 
 ---
 
-> **Security Notice**: MCP security practices evolve rapidly. Always verify against the current [MCP specification](https://spec.modelcontextprotocol.io/) and [official security documentation](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) before implementation.
+> **Security Notice**: MCP security practices evolve rapidly. Always verify against the current [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/) and [official security documentation](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices) before implementation.
 
 ## What's Next
 

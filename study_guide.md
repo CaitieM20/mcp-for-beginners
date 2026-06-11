@@ -28,7 +28,7 @@ mindmap
     02. Security
       ::icon(fa fa-shield)
       (AI-Specific Threats)
-      (Best Practices 2025)
+      (Best Practices)
       (Azure Content Safety)
       (Auth & Authorization)
       (Microsoft Prompt Shields)
@@ -133,24 +133,25 @@ The repository is organized into eleven main sections, each focusing on differen
    - Practical use cases and benefits
 
 2. **Core Concepts (01-CoreConcepts/)**
-   - Client-server architecture
-   - Key protocol components
-   - Messaging patterns in MCP
+   - Client-server architecture and the stateless `2026-07-28` protocol
+   - Per-request `_meta` context, `server/discover`, and MRTR (Multi Round-Trip Requests)
+   - Cacheable results (`ttlMs`/`cacheScope`) and the Extensions framework (Tasks, MCP Apps)
 
 3. **Security (02-Security/)**
    - Security threats in MCP-based systems
    - Best practices for securing implementations
-   - Authentication and authorization strategies
+   - Authentication and authorization strategies (RFC 9207 / SEP-2468 `iss` validation, SEP-837 DCR `application_type`, SEP-2352 issuer-bound credentials, CIMD)
    - **Comprehensive Security Documentation**:
-     - MCP Security Best Practices 2025
+     - MCP Security Best Practices
      - Azure Content Safety Implementation Guide
      - MCP Security Controls and Techniques
      - MCP Best Practices Quick Reference
    - **Key Security Topics**:
      - Prompt injection and tool poisoning attacks
-     - Session hijacking and confused deputy problems
-     - Token passthrough vulnerabilities
+     - Per-request `_meta` validation and confused deputy problems
+     - Token passthrough vulnerabilities and issuer-bound credentials
      - Excessive permissions and access control
+     - W3C Trace Context propagation and OpenTelemetry observability
      - Supply chain security for AI components
      - Microsoft Prompt Shields integration
 
@@ -216,8 +217,9 @@ The repository is organized into eleven main sections, each focusing on differen
      - Microsoft 365 Agents Toolkit MCP Server
 
 9. **Best Practices (08-BestPractices/)**
-   - Performance tuning and optimization
-   - Designing fault-tolerant MCP systems
+   - Performance tuning and protocol-level caching (`ttlMs`/`cacheScope`)
+   - Designing fault-tolerant MCP systems with server-minted handles instead of sessions
+   - Observability via OpenTelemetry and W3C Trace Context in `_meta`
    - Testing and resilience strategies
 
 10. **Case Studies (09-CaseStudy/)**
@@ -339,4 +341,4 @@ This repository welcomes contributions from the community. See the Community Con
 
 ----
 
-*This study guide was last updated on February 5, 2026, reflecting the latest MCP Specification 2025-11-25 and provides an overview of the repository as of that date. Repository content may be updated after this date.*
+*This study guide was last updated on June 11, 2026, reflecting the MCP Specification 2026-07-28 and provides an overview of the repository as of that date. Repository content may be updated after this date.*

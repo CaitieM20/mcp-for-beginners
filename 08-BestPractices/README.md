@@ -30,7 +30,7 @@ Before diving into specific implementation practices, it's important to understa
 
 4. **Modular Architecture**: Design your MCP servers with a modular approach, where each tool and resource has a clear, focused purpose.
 
-5. **Stateful Connections**: Leverage MCP's ability to maintain state across multiple requests for more coherent and context-aware interactions.
+5. **Stateless Requests with Server-Minted Handles**: MCP `2026-07-28` is a stateless protocol. Each request carries its own context in `_meta` (protocol version, client info, capabilities) and there is no `Mcp-Session-Id`. When you do need cross-call state, mint an opaque handle on the server, return it from one tool call, and have the client pass it back as an argument on subsequent calls.
 
 ## Official MCP Best Practices
 
@@ -44,7 +44,7 @@ The following best practices are derived from the official Model Context Protoco
 
 3. **Tool Safety**: Require explicit user consent before invoking any tool. Ensure users understand each tool's functionality and enforce robust security boundaries.
 
-4. **Tool Permission Control**: Configure which tools a model is allowed to use during a session, ensuring only explicitly authorized tools are accessible.
+4. **Tool Permission Control**: Configure which tools a model is allowed to use for each request, ensuring only explicitly authorized tools are accessible.
 
 5. **Authentication**: Require proper authentication before granting access to tools, resources, or sensitive operations using API keys, OAuth tokens, or other secure authentication methods.
 
@@ -54,26 +54,28 @@ The following best practices are derived from the official Model Context Protoco
 
 ### Implementation Best Practices
 
-1. **Capability Negotiation**: During connection setup, exchange information about supported features, protocol versions, available tools, and resources.
+1. **Per-Request Capability Advertisement**: Each request carries `_meta.io.modelcontextprotocol/protocolVersion`, `clientInfo`, and `clientCapabilities`. Clients MAY probe a server up front with `server/discover` (a cacheable RPC) instead of repeating the same context on every call.
 
 2. **Tool Design**: Create focused tools that do one thing well, rather than monolithic tools that handle multiple concerns.
 
 3. **Error Handling**: Implement standardized error messages and codes to help diagnose issues, handle failures gracefully, and provide actionable feedback.
 
-4. **Logging**: Configure structured logs for auditing, debugging, and monitoring protocol interactions.
+4. **Observability**: Emit structured telemetry via OpenTelemetry. Propagate W3C Trace Context (`traceparent`, `tracestate`, `baggage`) inside `_meta` so host, client, and server share a trace. Protocol-level `logging` is deprecated; migrate to OpenTelemetry or stderr.
 
 5. **Progress Tracking**: For long-running operations, report progress updates to enable responsive user interfaces.
 
 6. **Request Cancellation**: Allow clients to cancel in-flight requests that are no longer needed or taking too long.
+
+7. **Cache `list`-Shaped Results**: When clients call `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, or `resources/read`, prefer returning `ttlMs` plus a `cacheScope` (`client` or `user`) so the client can avoid refetching unchanged catalogs on every turn.
 
 ## Additional References
 
 For the most up-to-date information on MCP best practices, refer to:
 
 - [MCP Documentation](https://modelcontextprotocol.io/)
-- [MCP Specification (2025-11-25)](https://spec.modelcontextprotocol.io/specification/2025-11-25/)
+- [MCP Specification (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/)
 - [GitHub Repository](https://github.com/modelcontextprotocol)
-- [Security Best Practices](https://modelcontextprotocol.io/specification/draft/basic/security_best_practices)
+- [Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices)
 - [OWASP MCP Top 10](https://microsoft.github.io/mcp-azure-security-guide/mcp/) - Security risks and mitigations
 - [MCP Security Summit Workshop (Sherpa)](https://azure-samples.github.io/sherpa/) - Hands-on security training
 
@@ -532,9 +534,35 @@ async def test_mcp_server_integration():
 
 ## Performance Optimization
 
-### 1. Caching Strategies
+### 1. Protocol-Level Caching with `ttlMs` and `cacheScope`
 
-Implement appropriate caching to reduce latency and resource usage:
+MCP `2026-07-28` makes catalog and discovery responses cacheable at the protocol layer. When a server returns one of the responses below, prefer including a `ttlMs` (cache lifetime in milliseconds) and a `cacheScope` of `"client"` (safe to share across the host's clients) or `"user"` (must be partitioned per authenticated user). Clients that honor the hints stop refetching unchanged catalogs on every turn.
+
+Cacheable responses:
+
+- `server/discover` - the optional capability/extension probe
+- `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`
+- `resources/read`
+
+Example fragment:
+
+```json
+{
+  "tools": [ /* ... */ ],
+  "_meta": {
+    "io.modelcontextprotocol/cache": {
+      "ttlMs": 300000,
+      "cacheScope": "user"
+    }
+  }
+}
+```
+
+Pair `ttlMs` with the existing `list_changed` notifications: send a notification when the underlying catalog actually changes so clients invalidate the cache before the TTL would expire.
+
+### 2. Application-Level Caching Strategies
+
+Independent of the protocol hints above, cache expensive tool outputs in your own backend when the data is reusable:
 
 ```csharp
 // C# example with caching
@@ -2341,15 +2369,41 @@ public async Task Server_ResourceEndpoint_ReturnsCorrectSchema()
 A comprehensive testing strategy is essential for developing reliable, high-quality MCP servers. By implementing the best practices and tips outlined in this guide, you can ensure your MCP implementations meet the highest standards of quality, reliability, and performance.
 
 
+## Observability with OpenTelemetry and W3C Trace Context
+
+Protocol-level `logging` is deprecated in MCP `2026-07-28`. The recommended replacement is OpenTelemetry, with W3C Trace Context propagated through `_meta`.
+
+- **Reserved `_meta` keys**: `traceparent`, `tracestate`, and `baggage` are reserved on every MCP request and response so host, client, server, and downstream services can share a single distributed trace.
+- **Propagation rules**: Honor any `traceparent` you receive; do not invent a parent span when one is supplied. Start a new trace ID at trust or tenant boundaries.
+- **Hygiene**: Validate `traceparent` against the W3C grammar before propagating. Cap `tracestate` and `baggage` size. Treat `baggage` as a public channel and never put PII or secrets in it.
+- **Spans**: Wrap each tool call in a span. Record tool name and outcome on the span as attributes; record errors on the span instead of stack-trace-dumping into the protocol response.
+- **Stderr fallback**: For stdio servers, structured logs on `stderr` remain a reasonable fallback when OpenTelemetry is not wired up.
+
+## Statelessness and the Server-Minted Handle Pattern
+
+MCP `2026-07-28` removes the `initialize` handshake and `Mcp-Session-Id` from the protocol. Each request is self-contained: the host or client puts everything the server needs into `_meta` for that single call.
+
+When you genuinely need state across calls (long-running jobs, paginated cursors, multi-step workflows, agentic flows), use the **server-minted handle** pattern instead of reintroducing session affinity:
+
+1. The first tool call returns an opaque ID (job ID, cursor, draft ID).
+2. The client stores that ID and passes it back as a plain argument on subsequent tool calls.
+3. The server validates the handle on every use and binds it to the authenticated user from the bearer token.
+
+This keeps requests routable to any server instance, lets gateways shed load freely, and removes the entire "sticky session" failure mode.
+
+For workflows that need multiple round trips between the user and the server within a single logical request (elicitation, sampling, root selection), use the **MRTR (Multi Round-Trip Requests)** pattern: the server returns an `InputRequiredResult` and the client retries the original request with `_meta.inputResponses` populated. This is now the migration path for the deprecated Elicitation, Sampling, and Roots primitives.
+
 ## Key Takeaways
 
 1. **Tool Design**: Follow single responsibility principle, use dependency injection, and design for composability
 2. **Schema Design**: Create clear, well-documented schemas with proper validation constraints
 3. **Error Handling**: Implement graceful error handling, structured error responses, and retry logic
-4. **Performance**: Use caching, asynchronous processing, and resource throttling
+4. **Performance and Caching**: Use protocol-level cache hints (`ttlMs`/`cacheScope`) on `list`-shaped responses, plus asynchronous processing and resource throttling
 5. **Security**: Apply thorough input validation, authorization checks, and sensitive data handling
-6. **Testing**: Create comprehensive unit, integration, and end-to-end tests
-7. **Workflow Patterns**: Apply established patterns like chains, dispatchers, and parallel processing
+6. **Statelessness**: Treat each request as self-contained; use server-minted handles for cross-call state and MRTR for multi-step interactions
+7. **Observability**: Propagate W3C Trace Context (`traceparent`, `tracestate`, `baggage`) in `_meta` and prefer OpenTelemetry over the deprecated protocol-level `logging`
+8. **Testing**: Create comprehensive unit, integration, and end-to-end tests
+9. **Workflow Patterns**: Apply established patterns like chains, dispatchers, and parallel processing
 
 ## Exercise
 

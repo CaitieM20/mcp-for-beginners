@@ -1,15 +1,16 @@
-# MCP Security Best Practices 2025
+# MCP Security Best Practices
 
-This comprehensive guide outlines essential security best practices for implementing Model Context Protocol (MCP) systems based on the latest **MCP Specification 2025-11-25** and current industry standards. These practices address both traditional security concerns and AI-specific threats unique to MCP deployments.
+This comprehensive guide outlines essential security best practices for implementing Model Context Protocol (MCP) systems based on the latest **MCP Specification 2026-07-28** and current industry standards. These practices address both traditional security concerns and AI-specific threats unique to MCP deployments.
 
 ## Critical Security Requirements
 
 ### Mandatory Security Controls (MUST Requirements)
 
 1. **Token Validation**: MCP servers **MUST NOT** accept any tokens that were not explicitly issued for the MCP server itself
-2. **Authorization Verification**: MCP servers implementing authorization **MUST** verify ALL inbound requests and **MUST NOT** use sessions for authentication  
-3. **User Consent**: MCP proxy servers using static client IDs **MUST** obtain explicit user consent for each dynamically registered client
-4. **Secure Session IDs**: MCP servers **MUST** use cryptographically secure, non-deterministic session IDs generated with secure random number generators
+2. **Authorization Verification**: MCP servers implementing authorization **MUST** verify ALL inbound requests independently of any client-supplied `_meta` value
+3. **Issuer (`iss`) Validation**: Clients **MUST** validate the `iss` parameter on authorization responses per [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) and SEP-2468
+4. **DCR `application_type`**: Clients performing Dynamic Client Registration **MUST** declare an OpenID Connect `application_type` (SEP-837)
+5. **User Consent**: MCP proxy servers using static client IDs **MUST** obtain explicit user consent for each dynamically registered client
 
 ## Core Security Practices
 
@@ -19,17 +20,23 @@ This comprehensive guide outlines essential security best practices for implemen
 - **Content Filtering**: Use Microsoft Prompt Shields and Azure Content Safety to filter malicious content in prompts and responses
 - **Output Sanitization**: Validate and sanitize all model outputs before presenting to users or downstream systems
 
-### 2. Authentication & Authorization Excellence  
+### 2. Authentication & Authorization Excellence
 - **External Identity Providers**: Delegate authentication to established identity providers (Microsoft Entra ID, OAuth 2.1 providers) rather than implementing custom authentication
 - **Fine-grained Permissions**: Implement granular, tool-specific permissions following the principle of least privilege
 - **Token Lifecycle Management**: Use short-lived access tokens with secure rotation and proper audience validation
 - **Multi-Factor Authentication**: Require MFA for all administrative access and sensitive operations
+- **Issuer Validation (RFC 9207 / SEP-2468)**: Verify the `iss` returned in authorization responses matches the AS the client started with
+- **OIDC `application_type` (SEP-837)**: Declare `web` or `native` during Dynamic Client Registration so the AS can enforce the correct redirect-URI and PKCE rules
+- **Issuer-Bound Credentials (SEP-2352)**: Treat credentials, refresh tokens, and registration data as bound to the issuing AS. Re-register on AS change.
+- **Refresh-Token Clarifications (SEP-2207)**: Follow the OIDC refresh-token profile (no `openid` on refresh, narrow `scope` when reducing, honor ID token rotation behavior)
+- **`.well-known` Discovery Suffix (SEP-2351)**: Use `{issuer}/.well-known/oauth-authorization-server/{path-suffix}` (or the OIDC equivalent) so multi-tenant ASes can serve per-tenant metadata
+- **Client ID Metadata Documents (CIMD)**: Publish client metadata as a CIMD that the AS fetches at registration. RFC 7591 Dynamic Client Registration remains supported for at least 12 months but is **deprecated**.
 
 ### 3. Secure Communication Protocols
 - **Transport Layer Security**: Use HTTPS/TLS 1.3 for all MCP communications with proper certificate validation
 - **End-to-End Encryption**: Implement additional encryption layers for highly sensitive data in transit and at rest
 - **Certificate Management**: Maintain proper certificate lifecycle management with automated renewal processes
-- **Protocol Version Enforcement**: Use the current MCP protocol version (2025-11-25) with proper version negotiation.
+- **Protocol Version Enforcement**: Pin the MCP protocol version (2026-07-28) per-request via `_meta.io.modelcontextprotocol/protocolVersion`. Maintain an allow-list of supported versions on the server.
 
 ### 4. Advanced Rate Limiting & Resource Protection
 - **Multi-layer Rate Limiting**: Implement rate limiting at user, session, tool, and resource levels to prevent abuse
@@ -38,7 +45,8 @@ This comprehensive guide outlines essential security best practices for implemen
 - **DDoS Protection**: Deploy comprehensive DDoS protection and traffic analysis systems
 
 ### 5. Comprehensive Logging & Monitoring
-- **Structured Audit Logging**: Implement detailed, searchable logs for all MCP operations, tool executions, and security events
+- **Structured Audit Logging**: Implement detailed, searchable logs for all MCP operations, tool executions, and security events. Write structured logs to `stderr` for stdio servers and emit OpenTelemetry traces and logs for HTTP servers (protocol-level Logging is deprecated)
+- **W3C Trace Context Propagation**: Honor and propagate `traceparent`, `tracestate`, and `baggage` in `_meta`. Validate them on ingress, cap their size, and never put PII in `baggage`.
 - **Real-time Security Monitoring**: Deploy SIEM systems with AI-powered anomaly detection for MCP workloads
 - **Privacy-compliant Logging**: Log security events while respecting data privacy requirements and regulations
 - **Incident Response Integration**: Connect logging systems to automated incident response workflows
@@ -53,13 +61,13 @@ This comprehensive guide outlines essential security best practices for implemen
 - **Token Passthrough Prevention**: Explicitly prohibit token passthrough patterns that bypass security controls
 - **Audience Validation**: Always verify token audience claims match the intended MCP server identity
 - **Claims-based Authorization**: Implement fine-grained authorization based on token claims and user attributes
-- **Token Binding**: Bind tokens to specific sessions, users, or devices where appropriate
+- **Token Binding**: Bind tokens to specific clients or operations where appropriate; do not bind authorization to MCP sessions because the protocol no longer has them
 
-### 8. Secure Session Management
-- **Cryptographic Session IDs**: Generate session IDs using cryptographically secure random number generators (not predictable sequences)
-- **User-specific Binding**: Bind session IDs to user-specific information using secure formats like `<user_id>:<session_id>`
-- **Session Lifecycle Controls**: Implement proper session expiration, rotation, and invalidation mechanisms
-- **Session Security Headers**: Use appropriate HTTP security headers for session protection
+### 8. Per-Request `_meta` Validation
+- **Allow-Listed Keys**: Only honor `_meta` keys you recognise (`io.modelcontextprotocol/*` and your extension-namespaced keys). Ignore unknown keys; do not forward them blindly.
+- **Version and Capability Policy**: Enforce a server-side allow-list of supported `protocolVersion` values and apply policy to `clientCapabilities`. Do not trust the client's self-reported capabilities for authorization decisions.
+- **Size and Depth Limits**: Cap byte size and nesting depth of `_meta` to prevent parser and logging resource exhaustion.
+- **Authentication Independence**: All auth decisions come from validated bearer tokens. `_meta` is untrusted input; there is no protocol-level session to fall back on.
 
 ### 9. AI-Specific Security Controls
 - **Prompt Injection Defense**: Deploy Microsoft Prompt Shields with spotlighting, delimiters, and datamarking techniques
@@ -112,10 +120,10 @@ This comprehensive guide outlines essential security best practices for implemen
 - **[OWASP MCP Azure Security Guide](https://microsoft.github.io/mcp-azure-security-guide/)** - Reference architecture and OWASP MCP Top 10 implementation guidance
 
 ### Official MCP Documentation
-- [MCP Specification 2025-11-25](https://spec.modelcontextprotocol.io/specification/2025-11-25/) - Current MCP protocol specification
-- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) - Official security guidance
-- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) - Authentication and authorization patterns
-- [MCP Transport Security](https://modelcontextprotocol.io/specification/2025-11-25/transports/) - Transport layer security requirements
+- [MCP Specification 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/) - Current MCP protocol specification
+- [MCP Security Best Practices](https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices) - Official security guidance
+- [MCP Authorization Specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) - Authentication and authorization patterns
+- [MCP Transport Security](https://modelcontextprotocol.io/specification/2026-07-28/transports/) - Transport layer security requirements
 
 ### Microsoft Security Solutions
 - [Microsoft Prompt Shields](https://learn.microsoft.com/azure/ai-services/content-safety/concepts/jailbreak-detection) - Advanced prompt injection protection
@@ -177,10 +185,10 @@ This comprehensive guide outlines essential security best practices for implemen
 
 ---
 
-*This document reflects MCP security best practices as of December 18, 2025, based on MCP Specification 2025-11-25. Security practices should be regularly reviewed and updated as the protocol and threat landscape evolve.*
+*This document reflects MCP security best practices as of June 11, 2026, based on MCP Specification 2026-07-28. Security practices should be regularly reviewed and updated as the protocol and threat landscape evolve.*
 
 ## What's Next
 
-- Read: [MCP Security Best Practices 2025](./mcp-security-best-practices-2025.md)
+- Read: [MCP Security Best Practices 2026](./mcp-security-best-practices-2025.md)
 - Return to: [Security Module Overview](./README.md)
 - Continue to: [Module 3: Getting Started](../03-GettingStarted/README.md)

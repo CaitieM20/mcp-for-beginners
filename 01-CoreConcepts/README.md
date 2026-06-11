@@ -66,7 +66,9 @@ flowchart LR
 - **Local Data Sources**: Your computer's files, databases, and services that MCP servers can securely access
 - **Remote Services**: External systems available over the internet that MCP servers can connect to through APIs.
 
-The MCP Protocol is an evolving standard using date-based versioning (YYYY-MM-DD format). The current protocol version is **2025-11-25**. You can see the latest updates to the [protocol specification](https://modelcontextprotocol.io/specification/2025-11-25/)
+The MCP Protocol is an evolving standard using date-based versioning (YYYY-MM-DD format). The current protocol version is **2026-07-28**. You can see the latest updates to the [protocol specification](https://modelcontextprotocol.io/specification/2026-07-28/).
+
+> **Stateless protocol.** From `2026-07-28` MCP is stateless at the protocol level: there is no `initialize` handshake and no `Mcp-Session-Id`. Every request carries its own context in a per-request `_meta` field, and any cross-request state lives in server-minted handles passed back as tool arguments. See [Statelessness in the architecture overview](https://modelcontextprotocol.io/specification/2026-07-28/architecture).
 
 ### 1. Hosts
 
@@ -92,9 +94,9 @@ In the Model Context Protocol (MCP), **Hosts** are AI applications that serve as
 **Clients** are connector components within the host application. They:
 
 - **Protocol Communication**: Send JSON-RPC 2.0 requests to servers with prompts and instructions
-- **Capability Negotiation**: Negotiate supported features and protocol versions with servers during initialization
+- **Per-Request Context**: Attach `clientInfo`, `clientCapabilities`, and the active `protocolVersion` to every request via `_meta`
 - **Tool Execution**: Manage tool execution requests from models and process responses
-- **Real-time Updates**: Handle notifications and real-time updates from servers
+- **Real-time Updates**: Handle notifications and the long-lived `subscriptions/listen` stream for server-pushed events
 - **Response Processing**: Process and format server responses for display to users
 
 ### 3. Servers
@@ -104,10 +106,11 @@ In the Model Context Protocol (MCP), **Hosts** are AI applications that serve as
 **Servers** are services that provide context and capabilities. They:
 
 - **Feature Registration**: Register and expose available primitives (resources, prompts, tools) to clients
+- **Discovery**: `server/discover` lets a client query a server's supported protocol versions, capabilities, and identity before sending any other requests
 - **Request Processing**: Receive and execute tool calls, resource requests, and prompt requests from clients
 - **Context Provision**: Provide contextual information and data to enhance model responses
-- **State Management**: Maintain session state and handle stateful interactions when needed
-- **Real-time Notifications**: Send notifications about capability changes and updates to connected clients
+- **Statelessness**: Handle each request independently, using server-minted handles passed in tool arguments to thread state across calls
+- **Real-time Notifications**: Send notifications about capability changes and updates over the `subscriptions/listen` stream
 
 Servers can be developed by anyone to extend model capabilities with specialized functionality, and they support both local and remote deployment scenarios.
 
@@ -188,6 +191,8 @@ In the Model Context Protocol (MCP), **clients** can expose primitives that enab
 
 ### Sampling
 
+> **Deprecated in `2026-07-28`.** Sampling remains supported for at least 12 months but is no longer recommended. Integrate directly with your LLM provider's API instead of asking the host to run completions on the server's behalf. See the [Sampling extension](https://modelcontextprotocol.io/extensions/sampling).
+
 **Sampling** allows servers to request language model completions from the client's AI application. This primitive enables servers to access LLM capabilities without embedding their own model dependencies:
 
 - **Model-Independent Access**: Servers can request completions without including LLM SDKs or managing model access
@@ -200,29 +205,37 @@ Sampling is initiated through the `sampling/complete` method, where servers send
 
 ### Roots
 
+> **Deprecated in `2026-07-28`.** Roots remain supported for at least 12 months but are no longer recommended. Pass filesystem boundaries through tool parameters, resource URIs, or server configuration instead. See the [Roots extension](https://modelcontextprotocol.io/extensions/roots).
+
 **Roots** provide a standardized way for clients to expose filesystem boundaries to servers, helping servers understand which directories and files they have access to:
 
 - **Filesystem Boundaries**: Define the boundaries of where servers can operate within the filesystem
 - **Access Control**: Help servers understand which directories and files they have permission to access
-- **Dynamic Updates**: Clients can notify servers when the list of roots changes
 - **URI-Based Identification**: Roots use `file://` URIs to identify accessible directories and files
 
-Roots are discovered through the `roots/list` method, with clients sending `notifications/roots/list_changed` when roots change.
+Roots are discovered through the `roots/list` method.
 
-### Elicitation  
+### Elicitation
 
-**Elicitation** enables servers to request additional information or confirmation from users through the client interface:
+**Elicitation** lets servers request additional information or confirmation from the user mid-operation. From `2026-07-28` it uses the **Multi Round-Trip Request (MRTR)** pattern: instead of the server pushing a request to the client, the server returns an `InputRequiredResult` and the client re-issues the original request with `inputResponses` once it has the user's answer.
 
 - **User Input Requests**: Servers can ask for additional information when needed for tool execution
 - **Confirmation Dialogs**: Request user approval for sensitive or impactful operations
-- **Interactive Workflows**: Enable servers to create step-by-step user interactions
+- **Interactive Workflows**: Build step-by-step interactions without server-initiated calls
 - **Dynamic Parameter Collection**: Gather missing or optional parameters during tool execution
 
-Elicitation requests are made using the `elicitation/request` method to collect user input through the client's interface.
+A typical flow:
 
-**URL Mode Elicitation**: Servers can also request URL-based user interactions, allowing servers to direct users to external web pages for authentication, confirmation, or data entry.
+1. Client calls `tools/call` for `book_flight`.
+2. Server replies with an `InputRequiredResult` describing the missing fields (e.g., seat preference) in a JSON Schema.
+3. Client surfaces the prompt through the host UI and collects the user's answer.
+4. Client re-issues `tools/call` for the same logical operation with `_meta.inputResponses` populated.
+
+**URL Mode Elicitation**: An `InputRequiredResult` can also direct the user to an external URL, for example to complete an OAuth consent or sign a document.
 
 ### Logging
+
+> **Deprecated in `2026-07-28`.** Logging remains supported for at least 12 months but is no longer recommended. Write structured logs to `stderr` for stdio servers and emit OpenTelemetry traces and logs for HTTP servers. See the [Logging extension](https://modelcontextprotocol.io/extensions/logging).
 
 **Logging** allows servers to send structured log messages to clients for debugging, monitoring, and operational visibility:
 
@@ -231,35 +244,35 @@ Elicitation requests are made using the `elicitation/request` method to collect 
 - **Error Reporting**: Provide detailed error context and diagnostic information
 - **Audit Trails**: Create comprehensive logs of server operations and decisions
 
-Logging messages are sent to clients to provide transparency into server operations and facilitate debugging.
+Per-request log verbosity is now controlled via `_meta.io.modelcontextprotocol/logLevel` rather than a separate `logging/setLevel` call.
 
 ## Information Flow in MCP
 
 The Model Context Protocol (MCP) defines a structured flow of information between hosts, clients, servers, and models. Understanding this flow helps clarify how user requests are processed and how external tools and data are integrated into model responses.
 
-- **Host Initiates Connection**  
-  The host application (such as an IDE or chat interface) establishes a connection to an MCP server, typically via STDIO, WebSocket, or another supported transport.
+- **Host Selects a Server**
+  The host application (such as an IDE or chat interface) picks an MCP server endpoint over a supported transport (STDIO or Streamable HTTP). There is no `initialize` handshake; the client may optionally call `server/discover` once to fetch `serverInfo`, capabilities, and installed extensions, but this result can be cached and is not required before sending other requests.
 
-- **Capability Negotiation**  
-  The client (embedded in the host) and the server exchange information about their supported features, tools, resources, and protocol versions. This ensures both sides understand what capabilities are available for the session.
+- **Per-Request Advertisement**
+  Every request the client sends carries `_meta.io.modelcontextprotocol/protocolVersion`, `clientInfo`, and `clientCapabilities`. Servers advertise their capabilities in each response. This replaces the old session-scoped capability negotiation.
 
-- **User Request**  
+- **User Request**
   The user interacts with the host (e.g., enters a prompt or command). The host collects this input and passes it to the client for processing.
 
-- **Resource or Tool Use**  
+- **Resource or Tool Use**
   - The client may request additional context or resources from the server (such as files, database entries, or knowledge base articles) to enrich the model's understanding.
   - If the model determines that a tool is needed (e.g., to fetch data, perform a calculation, or call an API), the client sends a tool invocation request to the server, specifying the tool name and parameters.
 
-- **Server Execution**  
-  The server receives the resource or tool request, executes the necessary operations (such as running a function, querying a database, or retrieving a file), and returns the results to the client in a structured format.
+- **Server Execution**
+  The server receives the resource or tool request, executes the necessary operations (such as running a function, querying a database, or retrieving a file), and returns the results to the client in a structured format. If the server needs user input partway through, it returns an `InputRequiredResult` (MRTR) and the client retries the call with `inputResponses` populated.
 
-- **Response Generation**  
+- **Response Generation**
   The client integrates the server's responses (resource data, tool outputs, etc.) into the ongoing model interaction. The model uses this information to generate a comprehensive and contextually relevant response.
 
-- **Result Presentation**  
+- **Result Presentation**
   The host receives the final output from the client and presents it to the user, often including both the model's generated text and any results from tool executions or resource lookups.
 
-This flow enables MCP to support advanced, interactive, and context-aware AI applications by seamlessly connecting models with external tools and data sources.
+This flow enables MCP to support advanced, interactive, and context-aware AI applications by seamlessly connecting models with external tools and data sources, without requiring a persistent protocol-level session.
 
 ## Protocol Architecture & Layers
 
@@ -272,16 +285,17 @@ The **Data Layer** implements the core MCP protocol using **JSON-RPC 2.0** as it
 #### Core Components:
 
 - **JSON-RPC 2.0 Protocol**: All communication uses standardized JSON-RPC 2.0 message format for method calls, responses, and notifications
-- **Lifecycle Management**: Handles connection initialization, capability negotiation, and session termination between clients and servers
+- **Stateless Requests**: Each request is self-describing via a `_meta` field; there is no `initialize` step and no protocol-level session
 - **Server Primitives**: Enables servers to provide core functionality through tools, resources, and prompts
-- **Client Primitives**: Enables servers to request sampling from LLMs, elicit user input, and send log messages
-- **Real-time Notifications**: Supports asynchronous notifications for dynamic updates without polling
+- **Discovery**: `server/discover` lets clients fetch `serverInfo`, capabilities, and installed extensions on demand
+- **Multi Round-Trip Requests (MRTR)**: Servers can ask for user input mid-operation by returning an `InputRequiredResult`; the client retries the same request with `inputResponses`
+- **Streaming Notifications**: `subscriptions/listen` is a single long-lived POST stream that delivers server-pushed notifications such as `notifications/tools/list_changed`
 
 #### Key Features:
 
-- **Protocol Version Negotiation**: Uses date-based versioning (YYYY-MM-DD) to ensure compatibility
-- **Capability Discovery**: Clients and servers exchange supported feature information during initialization
-- **Stateful Sessions**: Maintains connection state across multiple interactions for context continuity
+- **Protocol Version Negotiation**: Uses date-based versioning (YYYY-MM-DD) advertised per-request via `_meta.io.modelcontextprotocol/protocolVersion`
+- **Per-Request Capability Advertisement**: Clients and servers attach their capability bits to every request and response; there is no session-scoped negotiation step
+- **Extensions Framework**: Optional functionality is published through reverse-DNS extension IDs (for example `io.modelcontextprotocol/tasks`) advertised in the `extensions` map
 
 ### Transport Layer
 
@@ -295,11 +309,15 @@ The **Transport Layer** manages communication channels, message framing, and aut
    - Commonly used for local MCP server implementations
 
 2. **Streamable HTTP Transport**:
-   - Uses HTTP POST for client-to-server messages  
-   - Optional Server-Sent Events (SSE) for server-to-client streaming
+   - Uses HTTP POST for client-to-server messages
+   - Every POST **MUST** include the `Mcp-Method` header (the JSON-RPC method name) and `Mcp-Name` header (the logical operation, for example a tool name) so gateways can route and authorize without parsing the body. Tools that need to forward custom headers can do so via the `x-mcp-header` mechanism.
+   - The single `subscriptions/listen` POST opens a long-lived stream for server-pushed events, replacing the previous `resources/subscribe` + GET-SSE pattern
    - Enables remote server communication across networks
-   - Supports standard HTTP authentication (bearer tokens, API keys, custom headers)
-   - MCP recommends OAuth for secure token-based authentication
+   - Supports standard HTTP authentication (bearer tokens, API keys, custom headers) and MCP recommends OAuth 2.1 with PKCE for secure token-based authentication
+
+#### Cacheable Results:
+
+`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read` responses may include `ttlMs` (how long the client may cache the result) and `cacheScope` (`client` or `user`) hints. Clients should honor these when present to cut per-request latency and load.
 
 #### Transport Abstraction:
 
@@ -626,48 +644,51 @@ MCP communication uses structured **JSON-RPC 2.0** messages to facilitate clear 
 
 ### Core Message Types:
 
-#### **Initialization Messages**
-- **`initialize` Request**: Establishes connection and negotiates protocol version and capabilities
-- **`initialize` Response**: Confirms supported features and server information  
-- **`notifications/initialized`**: Signals that initialization is complete and the session is ready
-
 #### **Discovery Messages**
-- **`tools/list` Request**: Discovers available tools from the server
+- **`server/discover` Request**: Optional probe that returns `serverInfo`, capabilities, and installed extensions; result is cacheable
+- **`tools/list` Request**: Discovers available tools from the server (response may include `ttlMs` and `cacheScope`)
 - **`resources/list` Request**: Lists available resources (data sources)
+- **`resources/templates/list` Request**: Lists parameterized resource templates
 - **`prompts/list` Request**: Retrieves available prompt templates
 
-#### **Execution Messages**  
+#### **Execution Messages**
 - **`tools/call` Request**: Executes a specific tool with provided parameters
-- **`resources/read` Request**: Retrieves content from a specific resource
+- **`resources/read` Request**: Retrieves content from a specific resource (response may include `ttlMs` and `cacheScope`)
 - **`prompts/get` Request**: Fetches a prompt template with optional parameters
 
-#### **Client-side Messages**
-- **`sampling/complete` Request**: Server requests LLM completion from the client
-- **`elicitation/request`**: Server requests user input through the client interface
-- **Logging Messages**: Server sends structured log messages to the client
+#### **Multi Round-Trip Requests (MRTR)**
+- **`InputRequiredResult` Response**: Returned in place of a normal result when the server needs sampling, user input, or filesystem boundaries; the client retries the same request with `_meta.inputResponses` populated
 
-#### **Notification Messages**
-- **`notifications/tools/list_changed`**: Server notifies client of tool changes
-- **`notifications/resources/list_changed`**: Server notifies client of resource changes  
-- **`notifications/prompts/list_changed`**: Server notifies client of prompt changes
+#### **Subscription Messages**
+- **`subscriptions/listen` Request**: Long-lived POST stream over which the server pushes notifications such as `notifications/tools/list_changed`, `notifications/resources/list_changed`, and `notifications/prompts/list_changed`
 
 ### Message Structure:
 
 All MCP messages follow JSON-RPC 2.0 format with:
-- **Request Messages**: Include `id`, `method`, and optional `params`
-- **Response Messages**: Include `id` and either `result` or `error`  
-- **Notification Messages**: Include `method` and optional `params` (no `id` or response expected)
+- **Request Messages**: Include `id`, `method`, and optional `params`; clients also attach a `_meta` object with `io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`, and optionally `io.modelcontextprotocol/logLevel`
+- **Response Messages**: Include `id` and either `result` or `error`; `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read` results may also carry `ttlMs` and `cacheScope` hints
+- **Notification Messages**: Include `method` and optional `params` (no `id` or response expected); delivered over the `subscriptions/listen` stream
 
 This structured communication ensures reliable, traceable, and extensible interactions supporting advanced scenarios like real-time updates, tool chaining, and robust error handling.
 
-### Tasks (Experimental)
+## Extensions
 
-**Tasks** are an experimental feature that provides durable execution wrappers enabling deferred result retrieval and status tracking for MCP requests:
+From `2026-07-28` MCP keeps a small, stable core and ships optional functionality as named **extensions** identified by reverse-DNS strings. Servers advertise which extensions they implement in the `extensions` map on their capabilities; clients opt in to the ones they support. New extensions go through the Extensions Track in the SEP (Specification Enhancement Proposal) process before being published under `https://modelcontextprotocol.io/extensions/`.
+
+Core extensions you will encounter most often:
+
+- **Tasks** (`io.modelcontextprotocol/tasks`): durable execution wrapper for long-running operations. The client kicks off work with `tasks/get` to poll status and `tasks/update` to push additional input. See the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks).
+- **MCP Apps** (`io.modelcontextprotocol/ui`): lets a server return HTML or component descriptions that the host renders in a sandboxed iframe, so a tool can present a richer UI than plain text. See the [MCP Apps extension](https://modelcontextprotocol.io/extensions/ui).
+- **MRTR** is not a separate extension but the protocol-level pattern that powers Elicitation, Sampling, and Roots once those become optional: the server returns an `InputRequiredResult`, and the client retries the original request with `inputResponses`.
+
+### Tasks
+
+**Tasks** are the durable-execution pattern provided by the `io.modelcontextprotocol/tasks` extension. They wrap any MCP request that cannot complete inline:
 
 - **Long-Running Operations**: Track expensive computations, workflow automation, and batch processing
 - **Deferred Results**: Poll for task status and retrieve results when operations complete
 - **Status Tracking**: Monitor task progress through defined lifecycle states
-- **Multi-Step Operations**: Support complex workflows that span multiple interactions
+- **Multi-Step Operations**: Combine with MRTR to collect additional user input partway through
 
 Tasks wrap standard MCP requests to enable asynchronous execution patterns for operations that cannot complete immediately.
 
@@ -675,12 +696,15 @@ Tasks wrap standard MCP requests to enable asynchronous execution patterns for o
 
 - **Architecture**: MCP uses a client-server architecture where hosts manage multiple client connections to servers
 - **Participants**: The ecosystem includes hosts (AI applications), clients (protocol connectors), and servers (capability providers)
-- **Transport Mechanisms**: Communication supports STDIO (local) and Streamable HTTP with optional SSE (remote)
+- **Statelessness**: From `2026-07-28` the protocol is stateless. There is no `initialize` handshake and no `Mcp-Session-Id`; per-request context lives in `_meta` and cross-request state lives in server-minted handles passed as tool arguments
+- **Transport Mechanisms**: Communication supports STDIO (local) and Streamable HTTP with `Mcp-Method` / `Mcp-Name` headers and the `subscriptions/listen` long-lived POST stream
+- **Caching**: `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read` may return `ttlMs` and `cacheScope` hints that clients should honor
 - **Core Primitives**: Servers expose tools (executable functions), resources (data sources), and prompts (templates)
-- **Client Primitives**: Servers can request sampling (LLM completions with tool calling support), elicitation (user input including URL mode), roots (filesystem boundaries), and logging from clients
-- **Experimental Features**: Tasks provide durable execution wrappers for long-running operations
-- **Protocol Foundation**: Built on JSON-RPC 2.0 with date-based versioning (current: 2025-11-25)
-- **Real-time Capabilities**: Supports notifications for dynamic updates and real-time synchronization
+- **Multi Round-Trip Requests (MRTR)**: Elicitation (and the deprecated Sampling and Roots) use `InputRequiredResult`. The server returns it, the client collects the answer and retries with `inputResponses`
+- **Deprecated Primitives**: Sampling, Roots, and Logging remain supported for at least 12 months but are no longer recommended; use direct LLM APIs, tool parameters, and OpenTelemetry / `stderr` instead
+- **Extensions**: Optional functionality (Tasks, MCP Apps, ...) is published under reverse-DNS IDs and advertised in the `extensions` map
+- **Protocol Foundation**: Built on JSON-RPC 2.0 with date-based versioning (current: 2026-07-28)
+- **Real-time Capabilities**: Server-pushed notifications stream over `subscriptions/listen`
 - **Security First**: Explicit user consent, data privacy protection, and secure transport are core requirements
 
 ## Exercise
