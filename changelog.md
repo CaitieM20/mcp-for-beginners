@@ -2,6 +2,47 @@
 
 This document serves as a record of all significant changes made to the Model Context Protocol (MCP) for Beginners curriculum. Changes are documented in reverse chronological order (newest changes first).
 
+## June 11, 2026
+
+### MCP 2026-07-28 Alignment, Phase 2: Core Concepts, Security, Best Practices
+
+#### Documentation Updates
+
+**Module 01 - Core Concepts**
+- Replaced the connection-oriented framing (`initialize` handshake, stateful sessions) with the stateless 2026-07-28 protocol, where each request carries its own context in `_meta` (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`, optional `io.modelcontextprotocol/logLevel`)
+- Added a Discovery section covering the optional cacheable `server/discover` RPC
+- Added an Extensions section covering the reverse-DNS extension framework, Tasks (`io.modelcontextprotocol/tasks`), MCP Apps (`io.modelcontextprotocol/ui`), and the MRTR (Multi Round-Trip Requests) pattern
+- Added deprecation banners to Sampling, Roots, and Logging with one-line migration hints to direct LLM APIs, tool parameters / resource URIs, and OpenTelemetry / stderr respectively
+- Rewrote Elicitation around the MRTR flow (`InputRequiredResult` returned by the server, client retries with `_meta.inputResponses`)
+- Updated the Transport section to require `Mcp-Method` and `Mcp-Name` headers on Streamable HTTP, introduced `subscriptions/listen` as the replacement for the GET SSE stream, and added Cacheable Results coverage (`ttlMs`, `cacheScope`) on `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, `resources/read`
+- Bumped all spec references to `2026-07-28`
+
+**Module 02 - Security**
+- `README.md`: Auth hardening (RFC 9207 / SEP-2468 `iss` validation, SEP-837 DCR `application_type`, SEP-2352 issuer-bound credentials, SEP-2207 refresh-token clarifications, SEP-2351 `.well-known` discovery suffix); recommended Client ID Metadata Documents (CIMD) and marked RFC 7591 DCR as deprecated; replaced the "session hijacking" threat with "Per-Request `_meta` Validation" and "Observability and W3C Trace Context Propagation" sections; bumped version refs
+- `mcp-best-practices.md`: Same auth-hardening bullets; replaced "Secure Session IDs" requirement with per-request `_meta` discipline; OpenTelemetry + W3C Trace Context replaces the deprecated protocol-level Logging guidance; version refs bumped
+- `mcp-security-best-practices-2025.md` / `mcp-security-controls-2025.md`: Companion docs brought to the same baseline. "Session Security Controls" section replaced with `_meta` validation controls and server-minted handle pattern guidance. Confused Deputy / OAuth Proxy sections updated for CIMD + `iss` validation. Monitoring section gains W3C Trace Context controls. All version refs bumped
+
+**Module 08 - Best Practices**
+- Removed "Stateful Connections" from Core Principles and replaced it with "Stateless Requests with Server-Minted Handles"
+- Replaced "Capability Negotiation" implementation best practice with "Per-Request Capability Advertisement" (with optional `server/discover` probe)
+- Added "Observability" and "Cache `list`-Shaped Results" implementation best practices
+- Added a Protocol-Level Caching subsection in Performance Optimization covering `ttlMs` and `cacheScope` on `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read`
+- Added an "Observability with OpenTelemetry and W3C Trace Context" section and a "Statelessness and the Server-Minted Handle Pattern" section before Key Takeaways
+- Reframed the "Tool Permission Control" security bullet so it no longer assumes a per-session model
+- Updated Key Takeaways with Performance and Caching, Statelessness, and Observability bullets
+- Bumped spec refs to `2026-07-28` and replaced the `specification/draft` security best practices link
+
+#### Style Pass
+
+- Treated `2026-07-28` as the launched current revision throughout the modified files (no "release candidate", "draft", "forthcoming", or "upcoming" phrasing)
+- Plain ASCII punctuation (no em or en dashes in new prose)
+
+#### Scope Notes
+
+- Prose, pseudocode, and JSON-RPC fragments only. Per-language SDK code samples were not touched in this phase because the 2026-07-28 SDK surfaces are still landing.
+
+---
+
 ## April 11, 2026
 
 ### New Lesson, Documentation Fixes, and Dependency Updates
