@@ -69,12 +69,12 @@ MCP follows a **client-server model**, where:
 
 ### **Key Components:**
 
-- **Resources** – Static or dynamic data for models  
-- **Prompts** – Predefined workflows for guided generation  
-- **Tools** – Executable functions like search, calculations  
-- **Sampling** – Agentic behavior via recursive interactions
-- **Elicitation** – Server-initiated requests for user input
-- **Roots** – Filesystem boundaries for server access control
+- **Tools** – Executable functions like search, calculations (the most commonly used MCP primitive)
+- **Resources** – Static or dynamic data for models
+- **Prompts** – Predefined workflows for guided generation
+- **Elicitation** – Client-side requests for user input during a tool call
+- **Sampling** _(deprecated in `2026-07-28` — migrate to direct LLM-provider APIs)_ – Agentic behavior via recursive interactions
+- **Roots** _(deprecated in `2026-07-28` — pass directories via tool parameters, resource URIs, or server configuration instead)_ – Filesystem boundaries for server access control
 
 ### **Protocol Architecture:**
 

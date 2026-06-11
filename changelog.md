@@ -2,6 +2,79 @@
 
 This document serves as a record of all significant changes made to the Model Context Protocol (MCP) for Beginners curriculum. Changes are documented in reverse chronological order (newest changes first).
 
+## June 11, 2026
+
+### Alignment with MCP `2026-07-28`
+
+First pass aligning the curriculum with MCP Specification `2026-07-28`. Scoped to
+top-level discoverability — version banners and a migration guide. Per-module rewrites,
+deprecation banners, new conceptual lessons, and per-language SDK sample updates will
+land in subsequent entries.
+
+#### New top-level document
+
+- **`MCP-2026-07-28-MIGRATION.md`**: New one-page migration guide for developers
+  upgrading from MCP `2025-11-25`. Covers
+  - The shift to a stateless protocol (no `initialize` handshake, no `Mcp-Session-Id`)
+  - Required per-request `_meta` (`protocolVersion`, `clientInfo`, `clientCapabilities`)
+  - The new `server/discover` RPC
+  - Required Streamable HTTP request headers (`Mcp-Method`, `Mcp-Name`)
+  - **MRTR** (Multi Round-Trip Requests) replacing server-initiated requests for
+    Sampling, Elicitation, and Roots
+  - `subscriptions/listen` replacing `resources/subscribe`/`unsubscribe` and the HTTP
+    GET endpoint
+  - Removed RPCs (`ping`, `logging/setLevel`, `notifications/roots/list_changed`)
+  - Tasks moving to the `io.modelcontextprotocol/tasks` extension
+  - Authorization hardening (RFC 9207 `iss` validation, DCR `application_type`,
+    issuer-bound credentials, Client ID Metadata Documents)
+  - New first-class concepts: `ttlMs`/`cacheScope` caching hints, W3C Trace Context in
+    `_meta`, Extensions framework, MCP Apps (`io.modelcontextprotocol/ui`), Tasks
+    extension, feature lifecycle policy, the handle pattern as a replacement for session
+    state
+  - A suggested 11-step migration order
+  - Deprecations table (Roots, Sampling, Logging, HTTP+SSE transport, RFC 7591 DCR,
+    `includeContext: thisServer/allServers`)
+
+#### Repository-wide prose updates
+
+**Main `README.md`**
+- Bumped the spec banner to `2026-07-28`
+- Reframed the "Official Documentation and Specifications" section: primary link is now
+  the `2026-07-28` specification, with the `2025-11-25` spec linked separately for users
+  maintaining existing clients
+- Added a "Migration Guide" subsection under "Study Guide & Resources"
+
+**`study_guide.md`**
+- Added a migration-guide bullet to "Additional Resources"
+- Bumped the official MCP specification reference to `2026-07-28`, with `2025-11-25`
+  kept as a secondary link
+- Updated the "last updated" footer
+
+#### Module 00 — Introduction to MCP
+
+- **`00-Introduction/README.md`**: Added a short callout pointing readers at the new
+  migration guide; noted that Sampling and Roots are now deprecated in favor of direct
+  LLM API integration and tool-parameter/resource-URI delivery respectively, with the
+  recommendation to keep treating Tools, Resources, Prompts, and Elicitation as the core
+  client-facing primitives
+
+#### What's *not* in this entry
+
+- No code samples were modified. Per-language SDKs are still shipping `2026-07-28`
+  support; samples will be updated lesson-by-lesson as each SDK lands.
+- No deprecation banners were added to individual lessons yet.
+- No new conceptual lessons (Statelessness/handle pattern, MRTR, Extensions, Tasks,
+  Caching) yet.
+- Module 01 (Core Concepts), Module 02 (Security), Module 05 (Advanced Topics), and
+  Module 08 (Best Practices) prose rewrites are deferred.
+
+#### Translations
+
+- Source markdown only; co-op-translator will regenerate per-language copies on push to
+  main.
+
+---
+
 ## April 11, 2026
 
 ### New Lesson, Documentation Fixes, and Dependency Updates
