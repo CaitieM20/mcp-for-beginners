@@ -258,11 +258,13 @@ The repository is organized into eleven main sections, each focusing on differen
 
 The repository includes supporting resources:
 
+- **Migration guide**: For developers updating an existing MCP client or server from `2025-11-25` to `2026-07-28`, see [`MCP-2026-07-28-MIGRATION.md`](./MCP-2026-07-28-MIGRATION.md) for a one-page summary of breaking changes, deprecations, and a suggested migration order.
 - **Images folder**: Contains diagrams and illustrations used throughout the curriculum
 - **Translations**: Multi-language support with automated translations of documentation
 - **Official MCP Resources**:
   - [MCP Documentation](https://modelcontextprotocol.io/)
-  - [MCP Specification](https://spec.modelcontextprotocol.io/)
+  - [MCP Specification (`2026-07-28`)](https://modelcontextprotocol.io/specification/2026-07-28)
+  - [MCP Specification (`2025-11-25`)](https://modelcontextprotocol.io/specification/2025-11-25)
   - [MCP GitHub Repository](https://github.com/modelcontextprotocol)
 
 ## How to Use This Repository
@@ -339,4 +341,4 @@ This repository welcomes contributions from the community. See the Community Con
 
 ----
 
-*This study guide was last updated on February 5, 2026, reflecting the latest MCP Specification 2025-11-25 and provides an overview of the repository as of that date. Repository content may be updated after this date.*
+*This study guide was last updated on June 11, 2026, beginning the alignment to MCP Specification `2026-07-28`. See [`MCP-2026-07-28-MIGRATION.md`](./MCP-2026-07-28-MIGRATION.md) for a per-feature summary and the [changelog](./changelog.md) for the per-lesson status. Lessons not yet updated still reflect MCP Specification `2025-11-25`. Repository content may be updated after this date.*

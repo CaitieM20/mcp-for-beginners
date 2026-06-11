@@ -61,11 +61,14 @@ By the time you complete this journey, you'll have the confidence to build your 
 
 ### Official Documentation and Specifications
 
-This curriculum is aligned with **MCP Specification 2025-11-25** (the latest stable release). The MCP specification uses date-based versioning (YYYY-MM-DD format) to ensure clear protocol version tracking.
+This curriculum is aligned with **MCP Specification `2026-07-28`** (the latest stable release). The previous stable release was `2025-11-25`.
+
+> 👉 **Upgrading from `2025-11-25`?** Start with [`MCP-2026-07-28-MIGRATION.md`](./MCP-2026-07-28-MIGRATION.md) for a one-page summary of breaking changes (stateless protocol, MRTR, new `server/discover` RPC, removal of `Mcp-Session-Id`, …), deprecations, and a suggested migration order.
 
 These resources become more valuable as your understanding grows, but don't feel pressured to read everything immediately. Start with the areas that interest you most!
 - 📘 [MCP Documentation](https://modelcontextprotocol.io/) – This is your go-to resource for step-by-step tutorials and user guides. The documentation is written with beginners in mind, providing clear examples you can follow along with at your own pace.
-- 📜 [MCP Specification](https://modelcontextprotocol.io/specification/2025-11-25) – Think of this as your comprehensive reference manual. As you work through the curriculum, you'll find yourself returning here to look up specific details and explore advanced features.
+- 📜 [MCP Specification (`2026-07-28`)](https://modelcontextprotocol.io/specification/2026-07-28) – Think of this as your comprehensive reference manual; as you work through the curriculum, you'll find yourself returning here to look up specific details and explore advanced features.
+- 📜 [MCP Specification (`2025-11-25`)](https://modelcontextprotocol.io/specification/2025-11-25) – The previous stable release. Use this if you are maintaining an existing client or server and have not yet migrated.
 - 📜 [MCP Specification Versioning](https://modelcontextprotocol.io/specification/versioning) – This contains information about protocol version history and how MCP uses date-based versioning (YYYY-MM-DD format).
 - 🧑‍💻 [MCP GitHub Repository](https://github.com/modelcontextprotocol) –  Here you'll find SDKs, tools, and code samples in multiple programming languages. It's like a treasure trove of practical examples and ready-to-use components.
 - 🌐 [MCP Community](https://github.com/orgs/modelcontextprotocol/discussions) – Join fellow learners and experienced developers in discussions about MCP. It's a supportive community where questions are welcome and knowledge is shared freely.
@@ -269,6 +272,15 @@ We maintain a detailed [Changelog](./changelog.md) that tracks all significant u
 - Structural changes
 - Feature improvements
 - Documentation updates
+
+### Migration Guide
+
+If you already know MCP `2025-11-25` and want a fast overview of what's different in the
+`2026-07-28` release, read [`MCP-2026-07-28-MIGRATION.md`](./MCP-2026-07-28-MIGRATION.md).
+It summarises the breaking changes (stateless protocol, MRTR replacing server-initiated
+requests, removal of `Mcp-Session-Id`, new `server/discover` RPC, new required
+`Mcp-Method`/`Mcp-Name` headers, …), the current deprecations, the authorization
+hardening steps, and a suggested migration order.
 
 ## 🛠️ How to Use This Curriculum Effectively
 
