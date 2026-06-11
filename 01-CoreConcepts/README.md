@@ -106,7 +106,7 @@ In the Model Context Protocol (MCP), **Hosts** are AI applications that serve as
 **Servers** are services that provide context and capabilities. They:
 
 - **Feature Registration**: Register and expose available primitives (resources, prompts, tools) to clients
-- **Discovery**: Respond to `server/discover` so clients can probe `serverInfo`, capabilities, and any installed extensions
+- **Discovery**: `server/discover` lets a client query a server's supported protocol versions, capabilities, and identity before sending any other requests
 - **Request Processing**: Receive and execute tool calls, resource requests, and prompt requests from clients
 - **Context Provision**: Provide contextual information and data to enhance model responses
 - **Statelessness**: Handle each request independently, using server-minted handles passed in tool arguments to thread state across calls
